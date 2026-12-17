@@ -1,0 +1,10 @@
+<Project>
+    <PropertyGroup>
+        <ModDepTreeTestBuildRoot>G:\omp works\.tmp\moddeptree-build\tests\</ModDepTreeTestBuildRoot>
+        <BaseOutputPath>$(ModDepTreeTestBuildRoot)bin\</BaseOutputPath>
+        <OutputPath>$(ModDepTreeTestBuildRoot)bin\$(Configuration)\</OutputPath>
+        <BaseIntermediateOutputPath>$(ModDepTreeTestBuildRoot)obj\</BaseIntermediateOutputPath>
+        <IntermediateOutputPath>$(ModDepTreeTestBuildRoot)obj\$(Configuration)\</IntermediateOutputPath>
+        <MSBuildProjectExtensionsPath>$(ModDepTreeTestBuildRoot)obj\</MSBuildProjectExtensionsPath>
+    </PropertyGroup>
+</Project>

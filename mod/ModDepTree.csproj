@@ -1,0 +1,59 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1" InitialTargets="CheckDependencyPaths">
+    <Import Project=".\Sts2PathDiscovery.props"/>
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <AssemblyName>ModDepTree</AssemblyName>
+        <RootNamespace>ModDepTree</RootNamespace>
+        <ImplicitUsings>true</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <Publicize>True</Publicize>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+
+        <AppOutputBase>$(MSBuildProjectDirectory)\</AppOutputBase>
+        <PathMap>$(AppOutputBase)=.\</PathMap>
+        <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <!-- Mods are MSIL; local StS2 is arch-specific.
+             STS002 does not apply because ModDepTree ships no localization tables or models. -->
+        <NoWarn>$(NoWarn);MSB3270;STS002</NoWarn>
+    </PropertyGroup>
+
+    <!--
+      STRICT BUILD BOUNDARY:
+      There is deliberately NO CopyToModsFolderOnBuild or auto-deploy target.
+      Outputs and intermediates are pinned under G:\omp works\.tmp\moddeptree-build\ via Directory.Build.props.
+    -->
+    <ItemGroup Condition="Exists('$(Sts2DataDir)')">
+        <Reference Include="0Harmony">
+            <HintPath>$(Sts2DataDir)/0Harmony.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="sts2">
+            <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup Condition="$(Publicize)">
+        <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
+        <Publicize Include="sts2" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Alchyr.Sts2.ModAnalyzers" Version="0.2.1" PrivateAssets="All" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="ModDepTree.json" />
+        <None Condition="Exists('Directory.Build.props')" Include="Directory.Build.props" />
+    </ItemGroup>
+
+    <Target Name="CheckDependencyPaths">
+        <Error
+            Text="Slay the Spire 2 data directory not found or missing sts2.dll at '$(Sts2DataDir)'."
+            Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)/sts2.dll')" />
+    </Target>
+</Project>

@@ -1,0 +1,30 @@
+<Project>
+    <!--
+      Read-only assembly reference discovery for sts2.dll and 0Harmony.dll.
+      This project contains NO deploy or CopyToModsFolderOnBuild target; Sts2DataDir is used
+      strictly for read-only compile-time <Reference> hints.
+      Prefers the v0.115.0 Steam data directory so v0.115 ModManager/ModManifest APIs resolve cleanly,
+      while allowing explicit /p:Sts2DataDir=... or /p:Sts2Path=... overrides.
+    -->
+    <PropertyGroup>
+        <IsLinux>false</IsLinux>
+        <IsOSX>false</IsOSX>
+        <IsLinux Condition="$([MSBuild]::IsOSPlatform('Linux'))">true</IsLinux>
+        <IsOSX Condition="$([MSBuild]::IsOSPlatform('OSX'))">true</IsOSX>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(IsLinux)' != 'true' And '$(IsOSX)' != 'true'">
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and '$(Sts2Path)' != '' and Exists('$(Sts2Path)/data_sts2_windows_x86_64/sts2.dll')">$(Sts2Path)/data_sts2_windows_x86_64</Sts2DataDir>
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and Exists('G:/steam/steamapps/common/Slay the Spire 2/data_sts2_windows_x86_64/sts2.dll')">G:/steam/steamapps/common/Slay the Spire 2/data_sts2_windows_x86_64</Sts2DataDir>
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and '$(Sts2TestPath)' != '' and Exists('$(Sts2TestPath)/data_sts2_windows_x86_64/sts2.dll')">$(Sts2TestPath)/data_sts2_windows_x86_64</Sts2DataDir>
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and Exists('G:/omp works/Sts/_runtime/sts2-test-client-B/data_sts2_windows_x86_64/sts2.dll')">G:/omp works/Sts/_runtime/sts2-test-client-B/data_sts2_windows_x86_64</Sts2DataDir>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(IsLinux)' == 'true'">
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and '$(Sts2Path)' != ''">$(Sts2Path)/data_sts2_linuxbsd_x86_64</Sts2DataDir>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(IsOSX)' == 'true'">
+        <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and '$(Sts2Path)' != ''">$(Sts2Path)/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_x86_64</Sts2DataDir>
+    </PropertyGroup>
+</Project>

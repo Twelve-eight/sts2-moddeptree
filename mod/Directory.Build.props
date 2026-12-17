@@ -1,0 +1,16 @@
+<Project>
+    <!--
+      BUILD OUTPUT BOUNDARY:
+      All build and intermediate artifacts are pinned under G:\omp works\.tmp\moddeptree-build\.
+      Nothing in this project writes to C: or to any Slay the Spire 2 game directory.
+    -->
+    <PropertyGroup>
+        <ModDepTreeBuildRoot>G:\omp works\.tmp\moddeptree-build\</ModDepTreeBuildRoot>
+        <BaseOutputPath>$(ModDepTreeBuildRoot)bin\</BaseOutputPath>
+        <OutputPath>$(ModDepTreeBuildRoot)bin\$(Configuration)\</OutputPath>
+        <BaseIntermediateOutputPath>$(ModDepTreeBuildRoot)obj\</BaseIntermediateOutputPath>
+        <IntermediateOutputPath>$(ModDepTreeBuildRoot)obj\$(Configuration)\</IntermediateOutputPath>
+        <MSBuildProjectExtensionsPath>$(ModDepTreeBuildRoot)obj\</MSBuildProjectExtensionsPath>
+        <GodotPath Condition="'$(GodotPath)' == ''"></GodotPath>
+    </PropertyGroup>
+</Project>
