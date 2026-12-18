@@ -25,6 +25,10 @@ internal partial class ModDepTreeOverlay : CanvasLayer
     private ModGraphReport? _report;
     private ModFilterTab _activeTab = ModFilterTab.All;
     private string _searchQuery = string.Empty;
+    private bool _isMindMapMode = true;
+    private MindMapDirection _mindMapDirection = MindMapDirection.ProviderToConsumer;
+    private bool _includeStandaloneInMap = true;
+    private bool _detailsVisible = true;
     private readonly HashSet<string> _expandedRowIds = new(StringComparer.OrdinalIgnoreCase);
     private string? _selectedNodeKey;
     private DependencyEdge? _selectedMissingEdge;
@@ -34,17 +38,30 @@ internal partial class ModDepTreeOverlay : CanvasLayer
     private bool _isBlockingScreenRegistered;
     private Label? _titleLabel;
     private RichTextLabel? _statsLabel;
+    private Button? _viewMapBtn;
+    private Button? _viewListBtn;
+    private Button? _toggleDetailsBtn;
     private Button? _refreshButton;
     private Button? _closeButton;
     private Button? _tabAllBtn;
     private Button? _tabGameplayBtn;
     private Button? _tabAbnormalBtn;
     private Button? _tabConflictBtn;
+    private HBoxContainer? _mapToolsBox;
+    private HBoxContainer? _listToolsBox;
+    private Button? _directionBtn;
+    private Button? _standaloneToggleBtn;
+    private Button? _zoomOutBtn;
+    private Button? _fitViewBtn;
+    private Button? _zoomInBtn;
     private Button? _expandAllBtn;
     private Button? _collapseAllBtn;
     private LineEdit? _searchInput;
     private Button? _clearSearchBtn;
+    private ModDepMindMapCanvas? _mindMapCanvas;
+    private ScrollContainer? _listScroll;
     private VBoxContainer? _treeListBox;
+    private PanelContainer? _rightPanel;
     private Label? _detailTitleLabel;
     private Button? _copyCurrentBtn;
     private Button? _copyAllBtn;
@@ -438,10 +455,41 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         _statsLabel.AddThemeFontSizeOverride("normal_font_size", 15);
         headerRow.AddChild(_statsLabel);
 
+        _viewMapBtn = new Button
+        {
+            Text = "导图树",
+            CustomMinimumSize = new Vector2(84, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _viewMapBtn.Pressed += () => SetViewMode(mindMap: true);
+        headerRow.AddChild(_viewMapBtn);
+
+        _viewListBtn = new Button
+        {
+            Text = "列表",
+            CustomMinimumSize = new Vector2(68, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _viewListBtn.Pressed += () => SetViewMode(mindMap: false);
+        headerRow.AddChild(_viewListBtn);
+
+        _toggleDetailsBtn = new Button
+        {
+            Text = "收起详情",
+            CustomMinimumSize = new Vector2(90, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _toggleDetailsBtn.Pressed += () =>
+        {
+            _detailsVisible = !_detailsVisible;
+            ApplyPanelVisibility();
+        };
+        headerRow.AddChild(_toggleDetailsBtn);
+
         _refreshButton = new Button
         {
             Text = "刷新",
-            CustomMinimumSize = new Vector2(92, 36),
+            CustomMinimumSize = new Vector2(76, 34),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         _refreshButton.Pressed += () => RefreshData(forceRefresh: true);
@@ -450,13 +498,13 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         _closeButton = new Button
         {
             Text = "× 关闭",
-            CustomMinimumSize = new Vector2(96, 36),
+            CustomMinimumSize = new Vector2(84, 34),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         _closeButton.Pressed += () => SetOverlayVisible(false);
         headerRow.AddChild(_closeButton);
 
-        // --- Header Row 2: Filter Tabs + Expand/Collapse + Search ---
+        // --- Header Row 2: Filter Tabs + Mode Tools + Search ---
         var toolbarRow = new HBoxContainer();
         toolbarRow.AddThemeConstantOverride("separation", 8);
         mainVBox.AddChild(toolbarRow);
@@ -471,21 +519,85 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         toolbarRow.AddChild(_tabAbnormalBtn);
         toolbarRow.AddChild(_tabConflictBtn);
 
-        toolbarRow.AddChild(new VSeparator { CustomMinimumSize = new Vector2(8, 28) });
+        toolbarRow.AddChild(new VSeparator { CustomMinimumSize = new Vector2(6, 28) });
+
+        // Mind-map mode toolbar controls
+        _mapToolsBox = new HBoxContainer();
+        _mapToolsBox.AddThemeConstantOverride("separation", 6);
+        toolbarRow.AddChild(_mapToolsBox);
+
+        _directionBtn = new Button
+        {
+            CustomMinimumSize = new Vector2(126, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _directionBtn.Pressed += () =>
+        {
+            _mindMapDirection = _mindMapDirection == MindMapDirection.ProviderToConsumer
+                ? MindMapDirection.ConsumerToProvider
+                : MindMapDirection.ProviderToConsumer;
+            UpdateLocalizedChrome(ModDepLog.IsChinese());
+            RebuildActiveView(autoFitMap: true);
+        };
+        _mapToolsBox.AddChild(_directionBtn);
+
+        _standaloneToggleBtn = new Button
+        {
+            CustomMinimumSize = new Vector2(104, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _standaloneToggleBtn.Pressed += () =>
+        {
+            _includeStandaloneInMap = !_includeStandaloneInMap;
+            UpdateLocalizedChrome(ModDepLog.IsChinese());
+            RebuildActiveView(autoFitMap: true);
+        };
+        _mapToolsBox.AddChild(_standaloneToggleBtn);
+
+        _zoomOutBtn = new Button
+        {
+            Text = "−",
+            CustomMinimumSize = new Vector2(34, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _zoomOutBtn.Pressed += () => _mindMapCanvas?.ZoomBy(1f / 1.18f);
+        _mapToolsBox.AddChild(_zoomOutBtn);
+
+        _fitViewBtn = new Button
+        {
+            CustomMinimumSize = new Vector2(72, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _fitViewBtn.Pressed += () => _mindMapCanvas?.FitToView(connectedPreferred: true);
+        _mapToolsBox.AddChild(_fitViewBtn);
+
+        _zoomInBtn = new Button
+        {
+            Text = "+",
+            CustomMinimumSize = new Vector2(34, 34),
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        _zoomInBtn.Pressed += () => _mindMapCanvas?.ZoomBy(1.18f);
+        _mapToolsBox.AddChild(_zoomInBtn);
+
+        // List mode toolbar controls
+        _listToolsBox = new HBoxContainer { Visible = false };
+        _listToolsBox.AddThemeConstantOverride("separation", 6);
+        toolbarRow.AddChild(_listToolsBox);
 
         _expandAllBtn = new Button
         {
             Text = "全部展开",
-            CustomMinimumSize = new Vector2(92, 34),
+            CustomMinimumSize = new Vector2(90, 34),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         _expandAllBtn.Pressed += ExpandAllRoots;
-        toolbarRow.AddChild(_expandAllBtn);
+        _listToolsBox.AddChild(_expandAllBtn);
 
         _collapseAllBtn = new Button
         {
             Text = "全部折叠",
-            CustomMinimumSize = new Vector2(92, 34),
+            CustomMinimumSize = new Vector2(90, 34),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         _collapseAllBtn.Pressed += () =>
@@ -493,36 +605,36 @@ internal partial class ModDepTreeOverlay : CanvasLayer
             _expandedRowIds.Clear();
             RebuildTreeList();
         };
-        toolbarRow.AddChild(_collapseAllBtn);
+        _listToolsBox.AddChild(_collapseAllBtn);
 
         _searchInput = new LineEdit
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(220, 34),
+            CustomMinimumSize = new Vector2(180, 34),
             ClearButtonEnabled = true,
         };
         _searchInput.TextChanged += text =>
         {
             _searchQuery = text ?? string.Empty;
-            RebuildTreeList();
+            RebuildActiveView(autoFitMap: true);
         };
         toolbarRow.AddChild(_searchInput);
 
         _clearSearchBtn = new Button
         {
             Text = "清空",
-            CustomMinimumSize = new Vector2(64, 34),
+            CustomMinimumSize = new Vector2(58, 34),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         _clearSearchBtn.Pressed += () =>
         {
             _searchQuery = string.Empty;
             if (_searchInput != null) _searchInput.Text = string.Empty;
-            RebuildTreeList();
+            RebuildActiveView(autoFitMap: true);
         };
         toolbarRow.AddChild(_clearSearchBtn);
 
-        // --- Body Split: Left Tree (~56%) | Right Details (~44%) via SizeFlagsStretchRatio (SplitOffset = 0) ---
+        // --- Body Split: Left Mind-Map/List (~68%) | Right Details (~32%) ---
         var split = new HSplitContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -530,40 +642,45 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         };
         mainVBox.AddChild(split);
 
-        // Left Panel
+        // Left Panel (hosts interactive Mind-Map Canvas OR expandable Tree List)
         var leftPanel = new PanelContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 1.28f,
+            SizeFlagsStretchRatio = 2.15f,
         };
-        leftPanel.AddThemeStyleboxOverride("panel", ModDepTreeStyle.MakeBox(ModDepTreeStyle.PanelInner, ModDepTreeStyle.GoldSubtle, borderWidth: 1, radius: 6, padH: 8, padV: 8));
+        leftPanel.AddThemeStyleboxOverride("panel", ModDepTreeStyle.MakeBox(ModDepTreeStyle.PanelInner, ModDepTreeStyle.GoldSubtle, borderWidth: 1, radius: 6, padH: 6, padV: 6));
         split.AddChild(leftPanel);
 
-        var leftScroll = new ScrollContainer
+        _mindMapCanvas = new ModDepMindMapCanvas();
+        _mindMapCanvas.NodeSelected += OnMindMapNodeSelected;
+        leftPanel.AddChild(_mindMapCanvas);
+
+        _listScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            Visible = false,
         };
-        leftPanel.AddChild(leftScroll);
+        leftPanel.AddChild(_listScroll);
 
         _treeListBox = new VBoxContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         _treeListBox.AddThemeConstantOverride("separation", 4);
-        leftScroll.AddChild(_treeListBox);
+        _listScroll.AddChild(_treeListBox);
 
-        // Right Panel
-        var rightPanel = new PanelContainer
+        // Right Panel (Collapsible Details & Diagnostics)
+        _rightPanel = new PanelContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             SizeFlagsStretchRatio = 1.0f,
         };
-        rightPanel.AddThemeStyleboxOverride("panel", ModDepTreeStyle.MakeBox(ModDepTreeStyle.PanelInner, ModDepTreeStyle.GoldSubtle, borderWidth: 1, radius: 6, padH: 12, padV: 10));
-        split.AddChild(rightPanel);
+        _rightPanel.AddThemeStyleboxOverride("panel", ModDepTreeStyle.MakeBox(ModDepTreeStyle.PanelInner, ModDepTreeStyle.GoldSubtle, borderWidth: 1, radius: 6, padH: 12, padV: 10));
+        split.AddChild(_rightPanel);
 
         var rightVBox = new VBoxContainer
         {
@@ -571,7 +688,7 @@ internal partial class ModDepTreeOverlay : CanvasLayer
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
         };
         rightVBox.AddThemeConstantOverride("separation", 8);
-        rightPanel.AddChild(rightVBox);
+        _rightPanel.AddChild(rightVBox);
 
         var detailHeader = new HBoxContainer();
         detailHeader.AddThemeConstantOverride("separation", 8);
@@ -652,9 +769,86 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         {
             _activeTab = tab;
             UpdateTabStyles();
-            RebuildTreeList();
+            RebuildActiveView(autoFitMap: true);
         };
         return btn;
+    }
+
+    private void SetViewMode(bool mindMap)
+    {
+        if (_isMindMapMode == mindMap) return;
+        _isMindMapMode = mindMap;
+        ApplyPanelVisibility();
+        RebuildActiveView(autoFitMap: mindMap);
+    }
+
+    private void ApplyPanelVisibility()
+    {
+        if (_mindMapCanvas != null) _mindMapCanvas.Visible = _isMindMapMode;
+        if (_listScroll != null) _listScroll.Visible = !_isMindMapMode;
+        if (_mapToolsBox != null) _mapToolsBox.Visible = _isMindMapMode;
+        if (_listToolsBox != null) _listToolsBox.Visible = !_isMindMapMode;
+        if (_rightPanel != null) _rightPanel.Visible = _detailsVisible;
+        if (_viewMapBtn != null) ModDepTreeStyle.StyleTabButton(_viewMapBtn, _isMindMapMode);
+        if (_viewListBtn != null) ModDepTreeStyle.StyleTabButton(_viewListBtn, !_isMindMapMode);
+        UpdateLocalizedChrome(ModDepLog.IsChinese());
+    }
+
+    private void OnMindMapNodeSelected(MindMapNodeItem item)
+    {
+        if (item.IsMissingPlaceholder)
+        {
+            _selectedNodeKey = null;
+            _selectedMissingEdge = item.MissingSampleEdge;
+            _selectedMissingSourceNodeKey = item.MissingSampleEdge?.SourceNodeKey;
+        }
+        else
+        {
+            _selectedMissingEdge = null;
+            _selectedMissingSourceNodeKey = null;
+            _selectedNodeKey = item.NodeKey;
+        }
+
+        RebuildDetailsPanel();
+    }
+
+    private void RebuildActiveView(bool autoFitMap)
+    {
+        if (_isMindMapMode)
+        {
+            RebuildMindMap(autoFitMap);
+        }
+        else
+        {
+            RebuildTreeList();
+        }
+    }
+
+    private void RebuildMindMap(bool autoFit)
+    {
+        if (_mindMapCanvas == null || _report == null) return;
+        bool zhs = ModDepLog.IsChinese();
+        MindMapLayoutResult layout = MindMapLayoutEngine.BuildLayout(
+            _report,
+            _activeTab,
+            _searchQuery,
+            _mindMapDirection,
+            _includeStandaloneInMap,
+            zhs);
+
+        _mindMapCanvas.SetLayout(layout, zhs, autoFit);
+
+        string? visualKey = _selectedMissingEdge != null
+            ? MindMapLayoutEngine.BuildMissingKey(_selectedMissingEdge.TargetId)
+            : _selectedNodeKey;
+        if (!string.IsNullOrEmpty(visualKey) && layout.NodesByKey.ContainsKey(visualKey))
+        {
+            _mindMapCanvas.SetSelectedVisualKey(visualKey, centerOnNode: false);
+        }
+        else if (!autoFit)
+        {
+            _mindMapCanvas.ClearSpotlight();
+        }
     }
 
     private void RefreshData(bool forceRefresh)
@@ -664,6 +858,7 @@ internal partial class ModDepTreeOverlay : CanvasLayer
 
         _report = ModSnapshotCollector.GetReport(forceRefresh);
         bool zhs = ModDepLog.IsChinese();
+        ApplyPanelVisibility();
         UpdateLocalizedChrome(zhs);
         UpdateStatsHeader(zhs);
         UpdateTabStyles();
@@ -674,10 +869,24 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         }
         if (_selectedNodeKey == null && _report.Nodes.Count > 0)
         {
-            _selectedNodeKey = _report.Nodes[0].NodeKey;
+            // Prefer selecting the biggest dependency root (e.g. BaseLib) so the user immediately sees
+            // a rich parent-child dependency tree on first open instead of an isolated leaf.
+            ModNodeAnalysis? topHub = _report.Nodes
+                .OrderByDescending(n => n.ReverseDependents.Count)
+                .ThenByDescending(n => n.OutgoingEdges.Count)
+                .FirstOrDefault();
+            _selectedNodeKey = (topHub != null && (topHub.ReverseDependents.Count > 0 || topHub.OutgoingEdges.Count > 0))
+                ? topHub.NodeKey
+                : _report.Nodes[0].NodeKey;
         }
 
-        RebuildTreeList();
+        RebuildActiveView(autoFitMap: true);
+        // On initial open in Mind-Map mode, show the whole tree at full brightness (no dimming)
+        // while still populating the right details panel for the selected root!
+        if (_isMindMapMode && forceRefresh)
+        {
+            _mindMapCanvas?.ClearSpotlight();
+        }
         RebuildDetailsPanel();
     }
 
@@ -690,8 +899,29 @@ internal partial class ModDepTreeOverlay : CanvasLayer
     private void UpdateLocalizedChrome(bool zhs)
     {
         if (_titleLabel != null) _titleLabel.Text = zhs ? "Mod 依赖树" : "Mod Dependency Tree";
+        if (_viewMapBtn != null) _viewMapBtn.Text = zhs ? "导图树" : "Mind Map";
+        if (_viewListBtn != null) _viewListBtn.Text = zhs ? "列表" : "List";
+        if (_toggleDetailsBtn != null)
+        {
+            _toggleDetailsBtn.Text = _detailsVisible
+                ? (zhs ? "收起详情" : "Hide Info")
+                : (zhs ? "展开详情" : "Show Info");
+        }
         if (_refreshButton != null) _refreshButton.Text = zhs ? "刷新" : "Refresh";
         if (_closeButton != null) _closeButton.Text = zhs ? "× 关闭" : "× Close";
+        if (_directionBtn != null)
+        {
+            _directionBtn.Text = _mindMapDirection == MindMapDirection.ProviderToConsumer
+                ? (zhs ? "基座 → 上层" : "Lib → Mods")
+                : (zhs ? "Mod → 前置" : "Mod → Deps");
+        }
+        if (_standaloneToggleBtn != null)
+        {
+            _standaloneToggleBtn.Text = _includeStandaloneInMap
+                ? (zhs ? "含独立项 ✓" : "Standalone ✓")
+                : (zhs ? "仅依赖树" : "Trees Only");
+        }
+        if (_fitViewBtn != null) _fitViewBtn.Text = zhs ? "适配全树" : "Fit Tree";
         if (_expandAllBtn != null) _expandAllBtn.Text = zhs ? "全部展开" : "Expand All";
         if (_collapseAllBtn != null) _collapseAllBtn.Text = zhs ? "全部折叠" : "Collapse All";
         if (_clearSearchBtn != null) _clearSearchBtn.Text = zhs ? "清空" : "Clear";
@@ -707,9 +937,13 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         if (_footerHintLabel != null)
         {
             string ts = _report?.GeneratedAtUtc.ToLocalTime().ToString("HH:mm:ss") ?? "--:--:--";
-            _footerHintLabel.Text = zhs
-                ? $"[F7] 开关面板  |  [Esc] 关闭  |  已于 {ts} 扫描（来源：ModManager + 本地 Manifest + 静态 PE AssemblyRefs，不加载未启用 DLL）"
-                : $"[F7] Toggle  |  [Esc] Close  |  Scanned at {ts} (ModManager + local manifests + static PE AssemblyRefs; disabled DLLs are never loaded)";
+            _footerHintLabel.Text = _isMindMapMode
+                ? (zhs
+                    ? $"[拖拽空白] 平移画布  |  [滚轮] 缩放  |  [单击卡片] 高亮整条上下游链  |  [双击] 居中  |  [F7/Esc] 关闭  |  扫描于 {ts}"
+                    : $"[Drag] Pan  |  [Wheel] Zoom  |  [Click Card] Spotlight Full Chain  |  [Double-Click] Center  |  [F7/Esc] Close  |  Scanned {ts}")
+                : (zhs
+                    ? $"[F7] 开关面板  |  [Esc] 关闭  |  已于 {ts} 扫描（来源：ModManager + 本地 Manifest + 静态 PE AssemblyRefs，不加载未启用 DLL）"
+                    : $"[F7] Toggle  |  [Esc] Close  |  Scanned at {ts} (ModManager + local manifests + static PE AssemblyRefs; disabled DLLs are never loaded)");
         }
     }
 
@@ -940,7 +1174,8 @@ internal partial class ModDepTreeOverlay : CanvasLayer
         };
         string statusTag = ModDepTreeStyle.GetStatusDisplay(status, zhs);
         string gpTag = row.AffectsGameplay == true ? "G1" : "G0";
-        string ver = string.IsNullOrWhiteSpace(row.Version) ? string.Empty : $" v{row.Version}";
+        string verTag = MindMapLayoutEngine.FormatVersionTag(row.Version);
+        string ver = string.IsNullOrEmpty(verTag) ? string.Empty : $" {verTag}";
 
         sb.Append($"{glyph} [{statusTag}] [{gpTag}] {row.DisplayName}{ver}");
 
@@ -1253,7 +1488,14 @@ internal partial class ModDepTreeOverlay : CanvasLayer
             _selectedMissingEdge = null;
             _selectedMissingSourceNodeKey = null;
             _selectedNodeKey = targetNodeKey;
-            RebuildTreeList();
+            if (_isMindMapMode)
+            {
+                _mindMapCanvas?.SetSelectedVisualKey(targetNodeKey, centerOnNode: true);
+            }
+            else
+            {
+                RebuildTreeList();
+            }
             RebuildDetailsPanel();
         };
         _quickJumpBox.AddChild(btn);

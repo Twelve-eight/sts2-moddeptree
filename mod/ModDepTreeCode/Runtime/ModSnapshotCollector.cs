@@ -166,6 +166,33 @@ internal static class ModSnapshotCollector
                 rootDirs.Add(steamTestDir);
                 CollectDisk(DiskManifestScanner.ScanRootDirectory(modsDir, ModSourceKind.ModsDirectory));
                 CollectDisk(DiskManifestScanner.ScanRootDirectory(steamTestDir, ModSourceKind.SteamWorkshop));
+
+                // W28e MDT-M2: Also scan Steam Workshop content root (<steamapps>/workshop/content/2868840)
+                // so subscribed Workshop mods with malformed/id-less manifests rejected before ModManager.Mods still appear.
+                var workshopRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string? commonDir = Path.GetDirectoryName(exeDir);
+                string? steamappsDir = !string.IsNullOrWhiteSpace(commonDir) ? Path.GetDirectoryName(commonDir) : null;
+                if (!string.IsNullOrWhiteSpace(steamappsDir))
+                {
+                    string wsCandidate = Path.Combine(steamappsDir, "workshop", "content", "2868840");
+                    if (Directory.Exists(wsCandidate))
+                        workshopRoots.Add(wsCandidate);
+                }
+                foreach (string dir in knownDirs)
+                {
+                    string? parent = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                    if (!string.IsNullOrWhiteSpace(parent)
+                        && string.Equals(Path.GetFileName(parent), "2868840", StringComparison.OrdinalIgnoreCase)
+                        && Directory.Exists(parent))
+                    {
+                        workshopRoots.Add(parent);
+                    }
+                }
+                foreach (string wsRoot in workshopRoots)
+                {
+                    rootDirs.Add(wsRoot);
+                    CollectDisk(DiskManifestScanner.ScanRootDirectory(wsRoot, ModSourceKind.SteamWorkshop));
+                }
             }
         }
         catch (Exception ex)

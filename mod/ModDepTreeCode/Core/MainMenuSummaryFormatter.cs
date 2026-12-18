@@ -27,14 +27,39 @@ public static class MainMenuSummaryFormatter
 
     /// <summary>
     /// Appends the gameplay=1 line once per label text, idempotent under repeated UpdateText calls
-    /// and co-installed MpConfigSync / BaseLib patches.
+    /// and 3-way co-installed BaseLib + MpConfigSync + ModDepTree patches (W28e MDT-M4).
     /// </summary>
     public static string AppendGameplayCountLine(string? currentText, int gameplayCount, bool isChinese)
     {
         string current = currentText ?? string.Empty;
-        if (current.Contains(IdempotencyMarker, StringComparison.Ordinal))
+        bool hasMarker = current.Contains(IdempotencyMarker, StringComparison.Ordinal);
+        bool hasGameplayLine = current.Contains("(gameplay=1)", StringComparison.OrdinalIgnoreCase);
+
+        if (hasMarker || hasGameplayLine)
         {
-            return current;
+            // Collapse duplicates AND refresh the canonical localized (gameplay=1) line in place
+            // so zht bilingual MpConfigSync+ModDepTree co-installs and count changes stay consistent (W29f MDT-M1).
+            string canonicalLine = BuildGameplayCountSuffix(gameplayCount, isChinese).TrimStart('\n') + IdempotencyMarker;
+            string[] rawLines = current.Split('\n');
+            var kept = new List<string>(rawLines.Length);
+            bool seenGameplay = false;
+            foreach (string line in rawLines)
+            {
+                bool isGp = line.Contains("(gameplay=1)", StringComparison.OrdinalIgnoreCase);
+                if (isGp)
+                {
+                    if (seenGameplay) continue;
+                    seenGameplay = true;
+                    kept.Add(canonicalLine);
+                    continue;
+                }
+                kept.Add(line.Replace(IdempotencyMarker, string.Empty, StringComparison.Ordinal));
+            }
+            if (!seenGameplay)
+            {
+                kept.Add(canonicalLine);
+            }
+            return string.Join("\n", kept);
         }
 
         return current + BuildGameplayCountSuffix(gameplayCount, isChinese) + IdempotencyMarker;
@@ -182,7 +207,8 @@ public static class MainMenuSummaryFormatter
         {
             ModRecord r = list[i].Record;
             string name = EscapeBbcode(r.DisplayName);
-            string ver = string.IsNullOrWhiteSpace(r.Version) ? string.Empty : $" v{EscapeBbcode(r.Version)}";
+            string verTag = MindMapLayoutEngine.FormatVersionTag(r.Version);
+            string ver = string.IsNullOrEmpty(verTag) ? string.Empty : $" {EscapeBbcode(verTag)}";
             names.Add(name + ver);
         }
 

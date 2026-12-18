@@ -205,7 +205,10 @@ public static class DepGraphAnalyzer
                     {
                         continue;
                     }
-                    declaredIdsCi.Add(spec.Id);
+                    if (!spec.IsOptional)
+                    {
+                        declaredIdsCi.Add(spec.Id);
+                    }
 
                     bool exactMatch = bestByIdExact.TryGetValue(spec.Id, out ModNodeAnalysis? target);
                     bool caseMismatch = false;
@@ -241,7 +244,7 @@ public static class DepGraphAnalyzer
 
                     node.OutgoingEdges.Add(edge);
 
-                    if (target != null)
+                    if (target != null && !spec.IsOptional)
                     {
                         declaredTargetAsmNames.Add(target.Record.Id);
                         foreach (string a in target.Record.LoadedAssemblyNames) declaredTargetAsmNames.Add(a);
@@ -273,9 +276,12 @@ public static class DepGraphAnalyzer
                 assemblyLookup.TryGetValue(peRef.AssemblyName, out ModNodeAnalysis? resolvedTarget);
                 string canonicalTargetId = resolvedTarget?.Record.Id ?? peRef.AssemblyName;
 
-                // Match against an already declared edge? Mark as PE-verified!
+                // Match against an already declared required edge? Mark as PE-verified!
+                // W28e MDT-M3: A hard static PE AssemblyRef to an optional_dependencies entry still risks
+                // FileNotFoundException/TypeLoadException when absent, so emit an implicit PE warning edge too.
                 DependencyEdge? matchingDeclared = node.OutgoingEdges.FirstOrDefault(e =>
                     e.Origin != DependencyOrigin.PeAssemblyRef &&
+                    !e.IsOptional &&
                     (string.Equals(e.TargetId, canonicalTargetId, StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(e.TargetId, peRef.AssemblyName, StringComparison.OrdinalIgnoreCase) ||
                      (resolvedTarget != null && string.Equals(e.TargetNodeKey, resolvedTarget.NodeKey, StringComparison.OrdinalIgnoreCase))));
@@ -284,6 +290,17 @@ public static class DepGraphAnalyzer
                 {
                     matchingDeclared.VerifiedByPeRef = true;
                     continue;
+                }
+
+                DependencyEdge? matchingOptional = node.OutgoingEdges.FirstOrDefault(e =>
+                    e.Origin != DependencyOrigin.PeAssemblyRef &&
+                    e.IsOptional &&
+                    (string.Equals(e.TargetId, canonicalTargetId, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(e.TargetId, peRef.AssemblyName, StringComparison.OrdinalIgnoreCase) ||
+                     (resolvedTarget != null && string.Equals(e.TargetNodeKey, resolvedTarget.NodeKey, StringComparison.OrdinalIgnoreCase))));
+                if (matchingOptional != null)
+                {
+                    matchingOptional.VerifiedByPeRef = true;
                 }
 
                 if (declaredIdsCi.Contains(canonicalTargetId) || declaredTargetAsmNames.Contains(peRef.AssemblyName))
@@ -307,6 +324,8 @@ public static class DepGraphAnalyzer
                     IsOptional = false,
                     Origin = DependencyOrigin.PeAssemblyRef,
                     VerifiedByPeRef = true,
+                    IsOptionalHardPeRef = matchingOptional != null,
+                    OptionalCounterpartIssue = matchingOptional?.Issue,
                     SourceDllFile = peRef.SourceDllFile,
                     PeRefVersion = peRef.Version,
                 };
@@ -314,14 +333,18 @@ public static class DepGraphAnalyzer
                 if (resolvedTarget == null)
                 {
                     implicitEdge.Issue = EdgeIssueKind.ImplicitMissingTarget;
-                    implicitEdge.IssueDetail = $"DLL '{peRef.SourceDllFile}' references '{peRef.AssemblyName}' ({peRef.Version}), not declared in manifest and no matching mod found.";
+                    implicitEdge.IssueDetail = matchingOptional != null
+                        ? $"DLL '{peRef.SourceDllFile}' has a hard static PE reference to optional_dependencies target '{peRef.AssemblyName}' ({peRef.Version}), which is not installed (unguarded CLR types will crash)."
+                        : $"DLL '{peRef.SourceDllFile}' references '{peRef.AssemblyName}' ({peRef.Version}), not declared in manifest and no matching mod found.";
                 }
                 else
                 {
                     implicitEdge.Issue = EdgeIssueKind.ImplicitUndeclared;
-                    implicitEdge.IssueDetail = resolvedTarget.Record.LoadStatus == ModLoadStatus.Loaded
-                        ? $"DLL '{peRef.SourceDllFile}' implicitly references '{resolvedTarget.Record.Id}' ({peRef.AssemblyName}), missing from manifest dependencies."
-                        : $"DLL '{peRef.SourceDllFile}' implicitly references '{resolvedTarget.Record.Id}' (status: {resolvedTarget.Record.LoadStatus}), missing from manifest dependencies.";
+                    implicitEdge.IssueDetail = matchingOptional != null
+                        ? $"DLL '{peRef.SourceDllFile}' has a hard static PE reference to optional_dependencies target '{resolvedTarget.Record.Id}' (status: {resolvedTarget.Record.LoadStatus}); guard with reflection or promote to required dependencies."
+                        : resolvedTarget.Record.LoadStatus == ModLoadStatus.Loaded
+                            ? $"DLL '{peRef.SourceDllFile}' implicitly references '{resolvedTarget.Record.Id}' ({peRef.AssemblyName}), missing from manifest dependencies."
+                            : $"DLL '{peRef.SourceDllFile}' implicitly references '{resolvedTarget.Record.Id}' (status: {resolvedTarget.Record.LoadStatus}), missing from manifest dependencies.";
                 }
 
                 node.OutgoingEdges.Add(implicitEdge);

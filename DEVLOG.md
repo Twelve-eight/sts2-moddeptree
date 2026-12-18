@@ -1,5 +1,11 @@
 # DEVLOG.md — ModDepTree 变更日志
 
+## 2026-12-18 — v1.1.0 默认思维导图依赖树画布、聚光高亮与 `vv` 前缀去重
+
+- **默认思维导图式可视化依赖树画布**：新增 `MindMapLayoutEngine` 与 `ModDepMindMapCanvas`，默认进入左→右分层三阶贝塞尔卡片导图（重心法交叉最小化、父子垂直居中、保序零重叠排版、扇出/扇入标签自动错位）；支持拖拽平移、光标中心滚轮缩放（`28%~185%`）、一键适配全树、单击聚光高亮上下游链（`DEP`/`USER` 微徽章）、双击居中、`基座→上层 / Mod→前置` 流向切换、`含独立项 / 仅依赖树` 开关、详情栏折叠与 `导图树 / 列表` 随时切换。
+- **版本号前缀规范化与启动常量对齐**：`FormatVersionTag` 统一去除清单中多余 `v`/`V` 前缀消除 `vv` 重复显示；`MainFile.ModVersion` 同步至 `"1.1.0"`。
+- **文档与发版准备 `[C]`**：同步 [README.md](README.md)，新增 Steam Workshop 首发 VDF/文案/封面并接入 `.tooling/workshop-push-all.ps1` 门禁。`dotnet build -c Release` 0 警告 0 错误，`ModDepTree.Tests` **`64/64 PASS`**。实机多 Mod 画面排版交互标记 `[U]`。
+
 ## 2026-12-17 — v0.1.0 初始构建与零锚定金鱼盲审收口
 
 ### 初版实现

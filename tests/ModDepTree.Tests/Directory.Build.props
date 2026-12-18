@@ -1,6 +1,7 @@
 <Project>
     <PropertyGroup>
-        <ModDepTreeTestBuildRoot>G:\omp works\.tmp\moddeptree-build\tests\</ModDepTreeTestBuildRoot>
+        <ModDepTreeTestBuildRoot Condition="'$(ModDepTreeTestBuildRoot)' == '' and Exists('G:\omp works')">G:\omp works\.tmp\moddeptree-build\tests\</ModDepTreeTestBuildRoot>
+        <ModDepTreeTestBuildRoot Condition="'$(ModDepTreeTestBuildRoot)' == ''">$(MSBuildThisFileDirectory)..\..\.build\tests\</ModDepTreeTestBuildRoot>
         <BaseOutputPath>$(ModDepTreeTestBuildRoot)bin\</BaseOutputPath>
         <OutputPath>$(ModDepTreeTestBuildRoot)bin\$(Configuration)\</OutputPath>
         <BaseIntermediateOutputPath>$(ModDepTreeTestBuildRoot)obj\</BaseIntermediateOutputPath>

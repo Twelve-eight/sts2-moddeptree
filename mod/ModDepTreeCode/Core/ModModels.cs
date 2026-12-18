@@ -151,6 +151,8 @@ public sealed class DependencyEdge
     public string? PeRefVersion { get; init; }
     public EdgeIssueKind Issue { get; set; } = EdgeIssueKind.Ok;
     public string IssueDetail { get; set; } = string.Empty;
+    public bool IsOptionalHardPeRef { get; set; }
+    public EdgeIssueKind? OptionalCounterpartIssue { get; set; }
     public bool IsBlockingIssue =>
         !IsOptional && Issue is EdgeIssueKind.MissingTarget
             or EdgeIssueKind.TargetDisabled

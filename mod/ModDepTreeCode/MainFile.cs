@@ -11,7 +11,7 @@ namespace ModDepTree;
 public partial class MainFile : Node
 {
     public const string ModId = "ModDepTree";
-    public const string ModVersion = "1.0.0";
+    public const string ModVersion = "1.1.0";
 
     private static bool _initialized;
 

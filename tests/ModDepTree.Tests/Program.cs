@@ -34,6 +34,7 @@ internal static class Program
         TestHostLibraryFilteringInPeScanner();
         TestReverseDependentsAndFiltersAndTreePrefixes();
         TestMainMenuGameplayCountIdempotencyAndHoverErrorsAndBbcodeSafety();
+        TestMindMapLayoutEngineAndHighlightChains();
         TestRealPeAssemblyRefScanning(builtModDll, modManifestPath);
 
         Console.WriteLine($"=== Summary: {_passed} passed, {_failed} failed ===");
@@ -594,6 +595,200 @@ internal static class Program
             hoverEn.Contains("Affects Gameplay (gameplay=1) (1)", StringComparison.Ordinal) &&
             hoverEn.Contains("Non-Gameplay / Utility (gameplay=0) (1)", StringComparison.Ordinal) &&
             hoverEn.Contains("press F7", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void TestMindMapLayoutEngineAndHighlightChains()
+    {
+        // 1. Version tag deduplication (fixes vv1.4.5 -> v1.4.5).
+        Assert("FormatVersionTag deduplicates leading v/V cleanly",
+            MindMapLayoutEngine.FormatVersionTag("1.4.5") == "v1.4.5" &&
+            MindMapLayoutEngine.FormatVersionTag("v1.4.5") == "v1.4.5" &&
+            MindMapLayoutEngine.FormatVersionTag("vv3.4.10") == "v3.4.10" &&
+            MindMapLayoutEngine.FormatVersionTag("V0.3.2") == "v0.3.2" &&
+            MindMapLayoutEngine.FormatVersionTag("  ") == string.Empty);
+
+        // 2. Build a realistic mixed graph:
+        //    BaseLib <- Spire1 <- Spire1Events
+        //    BaseLib <- Spire1 <- Forms (also depends directly on BaseLib: diamond DAG!)
+        //    BaseLib <- ModA, ModB, ModC, ModD (fan-out)
+        //    BrokenMod -> MissingLib (missing required target)
+        //    CycleA <-> CycleB (cycle!)
+        //    Solo1, Solo2 (standalone zero-dependency mods)
+        var baseLib = new ModRecord { Id = "BaseLib", Name = "BaseLib", Version = "v3.4.10", AffectsGameplay = false, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        var spire1 = new ModRecord { Id = "Spire1", Name = "Spire1", Version = "1.3.3", AffectsGameplay = true, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        spire1.DeclaredDependencies.Add(new ModDependencySpec("BaseLib", "3.4.5", false, DependencyOrigin.Manifest));
+        var spire1Events = new ModRecord { Id = "Spire1Events", Name = "Spire1Events", Version = "1.0.2", AffectsGameplay = true, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        spire1Events.DeclaredDependencies.Add(new ModDependencySpec("Spire1", "1.3.0", false, DependencyOrigin.Manifest));
+        var forms = new ModRecord { Id = "Forms", Name = "Forms", Version = "0.1.1", AffectsGameplay = true, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        forms.DeclaredDependencies.Add(new ModDependencySpec("BaseLib", "3.4.5", false, DependencyOrigin.Manifest));
+        forms.DeclaredDependencies.Add(new ModDependencySpec("Spire1", "1.3.0", true, DependencyOrigin.OptionalManifest));
+
+        var fanMods = new List<ModRecord>();
+        for (int i = 1; i <= 5; i++)
+        {
+            var m = new ModRecord { Id = $"FanMod{i}", Name = $"FanMod{i}", Version = $"1.0.{i}", AffectsGameplay = false, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+            m.DeclaredDependencies.Add(new ModDependencySpec("BaseLib", "3.4.0", false, DependencyOrigin.Manifest));
+            fanMods.Add(m);
+        }
+
+        var broken = new ModRecord { Id = "BrokenMod", Name = "BrokenMod", Version = "0.5.0", AffectsGameplay = true, LoadStatus = ModLoadStatus.Failed, FromEngine = true };
+        broken.DeclaredDependencies.Add(new ModDependencySpec("MissingLib", "1.0.0", false, DependencyOrigin.Manifest));
+
+        var cycA = new ModRecord { Id = "CycleA", Name = "CycleA", Version = "1.0.0", AffectsGameplay = true, LoadStatus = ModLoadStatus.Failed, FromEngine = true };
+        cycA.DeclaredDependencies.Add(new ModDependencySpec("CycleB", null, false, DependencyOrigin.Manifest));
+        var cycB = new ModRecord { Id = "CycleB", Name = "CycleB", Version = "1.0.0", AffectsGameplay = true, LoadStatus = ModLoadStatus.Failed, FromEngine = true };
+        cycB.DeclaredDependencies.Add(new ModDependencySpec("CycleA", null, false, DependencyOrigin.Manifest));
+
+        var solo1 = new ModRecord { Id = "Solo1", Name = "Solo1", Version = "1.0.0", AffectsGameplay = false, LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        var solo2 = new ModRecord { Id = "Solo2", Name = "Solo2", Version = "1.0.0", AffectsGameplay = false, LoadStatus = ModLoadStatus.Disabled, FromEngine = true };
+
+        var allRecs = new List<ModRecord> { baseLib, spire1, spire1Events, forms, broken, cycA, cycB, solo1, solo2 };
+        allRecs.AddRange(fanMods);
+        ModGraphReport report = DepGraphAnalyzer.Analyze(allRecs);
+
+        // 3. ProviderToConsumer mind-map layout: BaseLib (L0) -> Spire1 (L1) -> Forms/Spire1Events (L2).
+        MindMapLayoutResult mapP2C = MindMapLayoutEngine.BuildLayout(
+            report,
+            ModFilterTab.All,
+            null,
+            MindMapDirection.ProviderToConsumer,
+            includeStandalone: true,
+            isChinese: true);
+
+        MindMapNodeItem nBase = mapP2C.NodesByKey[report.NodesById["BaseLib"][0].NodeKey];
+        MindMapNodeItem nSpire1 = mapP2C.NodesByKey[report.NodesById["Spire1"][0].NodeKey];
+        MindMapNodeItem nForms = mapP2C.NodesByKey[report.NodesById["Forms"][0].NodeKey];
+        MindMapNodeItem nEvents = mapP2C.NodesByKey[report.NodesById["Spire1Events"][0].NodeKey];
+        string missingKey = MindMapLayoutEngine.BuildMissingKey("MissingLib");
+
+        Assert("ProviderToConsumer layers BaseLib(0) < Spire1(1) < Forms(2) & Spire1Events(2) strictly left-to-right",
+            nBase.Layer == 0 && nSpire1.Layer == 1 && nForms.Layer == 2 && nEvents.Layer == 2 &&
+            nBase.X < nSpire1.X && nSpire1.X < nForms.X && nSpire1.X < nEvents.X);
+
+        Assert("ProviderToConsumer synthesizes MissingLib placeholder node with severe flag",
+            mapP2C.NodesByKey.TryGetValue(missingKey, out MindMapNodeItem? nMissing) &&
+            nMissing.IsMissingPlaceholder && nMissing.HasSevereIssue &&
+            mapP2C.Edges.Any(e => e.FromKey == missingKey && e.Edge.Issue == EdgeIssueKind.MissingTarget));
+
+        Assert("CycleA <-> CycleB breaks cleanly with exactly one back-edge (no infinite loop)",
+            mapP2C.Edges.Count(e => e.IsBackEdge) == 1);
+
+        Assert("Fan-out edges from BaseLib shift LabelT toward children (0.72) to avoid label pileup",
+            mapP2C.Edges.Where(e => e.FromKey == nBase.Key && !e.IsBackEdge).All(e => e.LabelT >= 0.70f));
+
+        // 4. Zero pairwise bounding-box overlap across ALL laid-out cards (trees + standalone grid).
+        bool anyOverlap = false;
+        string overlapPair = string.Empty;
+        for (int i = 0; i < mapP2C.Nodes.Count && !anyOverlap; i++)
+        {
+            MindMapNodeItem a = mapP2C.Nodes[i];
+            for (int j = i + 1; j < mapP2C.Nodes.Count; j++)
+            {
+                MindMapNodeItem b = mapP2C.Nodes[j];
+                bool ovX = a.X < b.X + b.Width - 0.5f && a.X + a.Width > b.X + 0.5f;
+                bool ovY = a.Y < b.Y + b.Height - 0.5f && a.Y + a.Height > b.Y + 0.5f;
+                if (ovX && ovY)
+                {
+                    anyOverlap = true;
+                    overlapPair = $"{a.DisplayName} vs {b.DisplayName}";
+                    break;
+                }
+            }
+        }
+        Assert("MindMap layout has ZERO overlapping node cards across trees & standalone grid", !anyOverlap, overlapPair);
+
+        // 5. Parent centering: BaseLib sits vertically inside the vertical span of its children (true mind-map center).
+        float minKidY = mapP2C.Edges.Where(e => e.FromKey == nBase.Key).Min(e => mapP2C.NodesByKey[e.ToKey].Y);
+        float maxKidY = mapP2C.Edges.Where(e => e.FromKey == nBase.Key).Max(e => mapP2C.NodesByKey[e.ToKey].Y);
+        Assert("BaseLib root card centers vertically within its children fan (mind-map balance)",
+            nBase.Y > minKidY && nBase.Y < maxKidY,
+            $"BaseLib.Y={nBase.Y:F1}, kids=[{minKidY:F1}..{maxKidY:F1}]");
+
+        // 6. Hiding standalone mods removes Solo1/Solo2 while keeping connected trees intact.
+        MindMapLayoutResult treesOnly = MindMapLayoutEngine.BuildLayout(
+            report,
+            ModFilterTab.All,
+            null,
+            MindMapDirection.ProviderToConsumer,
+            includeStandalone: false,
+            isChinese: true);
+        Assert("includeStandalone=false hides Solo1 & Solo2 while reporting HiddenStandaloneCount=2",
+            treesOnly.HiddenStandaloneCount == 2 &&
+            !treesOnly.Nodes.Any(n => n.IsStandalone) &&
+            treesOnly.ConnectedNodeCount == mapP2C.ConnectedNodeCount);
+
+        // 7. ConsumerToProvider reverses edge flow: Forms(0) -> Spire1(1) -> BaseLib(2).
+        MindMapLayoutResult mapC2P = MindMapLayoutEngine.BuildLayout(
+            report,
+            ModFilterTab.All,
+            null,
+            MindMapDirection.ConsumerToProvider,
+            includeStandalone: false,
+            isChinese: false);
+        Assert("ConsumerToProvider layers Forms(0) < Spire1(1) < BaseLib(2)",
+            mapC2P.NodesByKey[nForms.Key].Layer < mapC2P.NodesByKey[nSpire1.Key].Layer &&
+            mapC2P.NodesByKey[nSpire1.Key].Layer < mapC2P.NodesByKey[nBase.Key].Layer);
+
+        // 8. Filter/search keeps directional ancestors & descendants ONLY (W28e MDT-M1 / MDT-G1),
+        // NEVER leaking unrelated sibling consumers of shared hub BaseLib (FanMod1..5, Forms)!
+        MindMapLayoutResult filtered = MindMapLayoutEngine.BuildLayout(
+            report,
+            ModFilterTab.All,
+            "Spire1Events",
+            MindMapDirection.ProviderToConsumer,
+            includeStandalone: true,
+            isChinese: true);
+        Assert("Search for 'Spire1Events' preserves ancestor chain BaseLib -> Spire1 -> Spire1Events and excludes unrelated BaseLib siblings",
+            filtered.NodesByKey.ContainsKey(nEvents.Key) &&
+            filtered.NodesByKey.ContainsKey(nSpire1.Key) &&
+            filtered.NodesByKey.ContainsKey(nBase.Key) &&
+            filtered.NodesByKey[nEvents.Key].IsMatched &&
+            !filtered.NodesByKey[nBase.Key].IsMatched &&
+            !filtered.NodesByKey.ContainsKey(nForms.Key) &&
+            !filtered.NodesByKey.ContainsKey(report.NodesById["FanMod1"][0].NodeKey));
+
+        // 8b. W28e MDT-M4 + W29f MDT-M1: 3-way BaseLib + MpConfigSync + ModDepTree dedup collapses duplicate
+        // gameplay=1 lines AND refreshes cross-language (e.g. zht English -> Chinese) wording & count in place.
+        string dup3Way = "Running 10 mods\n3 of them affect gameplay (gameplay=1)\u200B\nHASH [abcd]\n其中 2 个影响游戏内容 (gameplay=1)\u200B";
+        string dedup3Way = MainMenuSummaryFormatter.AppendGameplayCountLine(dup3Way, 5, isChinese: true);
+        Assert("AppendGameplayCountLine collapses duplicate (gameplay=1) lines and normalizes bilingual zht wording/count",
+            dedup3Way.Split("(gameplay=1)").Length - 1 == 1 &&
+            dedup3Way.Contains("HASH [abcd]") &&
+            dedup3Way.Contains("其中 5 个影响游戏内容 (gameplay=1)"));
+
+        // 8c. W29f MDT-M2: optional_dependencies + hard static PE AssemblyRef to disabled target preserves both warnings in mind-map label.
+        var optLib = new ModRecord { Id = "OptLib", Name = "OptLib", Version = "1.0.0", LoadStatus = ModLoadStatus.Disabled, FromEngine = true };
+        optLib.LocalAssemblyNames.Add("OptLib");
+        var optConsumer = new ModRecord { Id = "OptConsumer", Name = "OptConsumer", Version = "1.0.0", LoadStatus = ModLoadStatus.Loaded, FromEngine = true };
+        optConsumer.OptionalDependencies.Add(new ModDependencySpec("OptLib", null, true, DependencyOrigin.OptionalManifest));
+        optConsumer.PeExternalReferences.Add(new PeAssemblyRefInfo("OptLib", "1.0.0.0", "OptConsumer.dll"));
+        var optHardRecords = new List<ModRecord> { optLib, optConsumer };
+        ModGraphReport optHardReport = DepGraphAnalyzer.Analyze(optHardRecords);
+        MindMapLayoutResult optHardMap = MindMapLayoutEngine.BuildLayout(optHardReport, ModFilterTab.All, string.Empty, MindMapDirection.ProviderToConsumer, true, true);
+        MindMapEdgeItem? optHardEdge = optHardMap.Edges.FirstOrDefault(e => e.TargetId == "OptLib");
+        Assert("Optional manifest + hard PE AssemblyRef to disabled mod preserves both Optional Hard-PE & Disabled in mind-map label",
+            optHardEdge != null &&
+            optHardEdge.Edge.IsOptionalHardPeRef &&
+            optHardEdge.Edge.OptionalCounterpartIssue == EdgeIssueKind.TargetDisabled &&
+            MindMapLayoutEngine.BuildEdgeLabel(optHardEdge.Edge, isChinese: true) == "可选硬DLL · 未启用" &&
+            optHardEdge.Edge.IssueDetail.Contains("optional_dependencies", StringComparison.OrdinalIgnoreCase));
+
+        // 9. Spotlight chain computation from Spire1 highlights upstream BaseLib AND downstream Spire1Events/Forms.
+        MindMapHighlightSet hl = MindMapLayoutEngine.ComputeHighlightChain(mapP2C, nSpire1.Key);
+        Assert("ComputeHighlightChain from Spire1 highlights upstream BaseLib and downstream Spire1Events & Forms",
+            hl.IsActive &&
+            hl.UpstreamKeys.Contains(nBase.Key) &&
+            hl.DownstreamKeys.Contains(nEvents.Key) &&
+            hl.DownstreamKeys.Contains(nForms.Key) &&
+            !hl.IsNodeHighlighted(report.NodesById["FanMod1"][0].NodeKey));
+
+        // 10. Edge labels reflect Chinese/English semantics clearly.
+        DependencyEdge reqEdge = report.NodesById["Spire1"][0].OutgoingEdges[0];
+        DependencyEdge missEdge = report.NodesById["BrokenMod"][0].OutgoingEdges[0];
+        Assert("BuildEdgeLabel emits clear Chinese & English relationship labels",
+            MindMapLayoutEngine.BuildEdgeLabel(reqEdge, isChinese: true) == "依赖 >=v3.4.5" &&
+            MindMapLayoutEngine.BuildEdgeLabel(missEdge, isChinese: true).StartsWith("缺失!", StringComparison.Ordinal) &&
+            MindMapLayoutEngine.BuildEdgeLabel(reqEdge, isChinese: false) == "Requires >=v3.4.5");
     }
 
     private static void TestRealPeAssemblyRefScanning(string? builtModDll, string? modManifestPath)

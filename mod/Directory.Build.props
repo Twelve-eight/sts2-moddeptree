@@ -5,7 +5,8 @@
       Nothing in this project writes to C: or to any Slay the Spire 2 game directory.
     -->
     <PropertyGroup>
-        <ModDepTreeBuildRoot>G:\omp works\.tmp\moddeptree-build\</ModDepTreeBuildRoot>
+        <ModDepTreeBuildRoot Condition="'$(ModDepTreeBuildRoot)' == '' and Exists('G:\omp works')">G:\omp works\.tmp\moddeptree-build\</ModDepTreeBuildRoot>
+        <ModDepTreeBuildRoot Condition="'$(ModDepTreeBuildRoot)' == ''">$(MSBuildThisFileDirectory)..\.build\</ModDepTreeBuildRoot>
         <BaseOutputPath>$(ModDepTreeBuildRoot)bin\</BaseOutputPath>
         <OutputPath>$(ModDepTreeBuildRoot)bin\$(Configuration)\</OutputPath>
         <BaseIntermediateOutputPath>$(ModDepTreeBuildRoot)obj\</BaseIntermediateOutputPath>

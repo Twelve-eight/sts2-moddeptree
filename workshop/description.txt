@@ -1,0 +1,28 @@
+[h1]ModDepTree / Mod 依赖树查看器 (v1.1.0)[/h1]
+
+游戏内[b]可视化思维导图式 Mod 依赖树诊断面板[/b] + 主菜单右下角[b]「影响游戏内容 (gameplay=1)」统计与增强悬浮名单[/b]。零外部前置依赖（无需 BaseLib、无需 [code].pck[/code]），纯展示诊断辅助（[code]affects_gameplay: false[/code]），不修改任何玩法、卡池或存档。
+
+[i]Zero-dependency, read-only (affects_gameplay: false) interactive Mind-Map Mod Dependency Visualizer and main-menu gameplay=1 summary overlay for Slay the Spire 2.[/i]
+
+[hr]
+
+[h2]核心特性 / Key Features (v1.1.0)[/h2]
+
+[list]
+[*][b]默认思维导图式依赖树画布[/b]：打开面板即以左→右分层三阶贝塞尔卡片树展示全部 Mod 上下游依赖，自动减少连线交叉、父子垂直居中并保证全画布卡片零重叠；支持拖拽平移、光标中心滚轮缩放 (28%~185%) 与一键适配全树。
+[*][b]聚光高亮与灵活双视图[/b]：单击任意卡片立即聚光高亮其整条上游前置链与下游被依赖链（自动标注「前置库 DEP / 依赖者 USER」徽章，点击空白恢复），双击卡片居中；支持切换「基座 → 上层 / Mod → 前置」流向、开关「含独立项 / 仅依赖树」，或随时切回经典可展开树形列表视图。
+[*][b]覆盖全部已发现 Mod（含未启用与加载失败）[/b]：汇总已加载、未启用、重复禁用、加载失败及仅磁盘发现的异常清单，并规范化清单版本号前缀（消除 [code]vv[/code] 重复显示）。
+[*][b]静态 PE 隐式依赖扫描（安全不加载 DLL）[/b]：结合 manifest 声明与 [code]PEReader[/code] 静态读取 [code].dll[/code] / [code]extra_dlls[/code] 程序集引用，不加载未启用或损坏 DLL，精准揪出代码实际引用却漏写进 manifest 的隐式依赖。
+[*][b]全维度冲突诊断与一键复制[/b]：内置 Tarjan 循环依赖检测（含多环与自环）、缺失前置占位提示、版本不足、ID 大小写不匹配与反向依赖查询；支持四组筛选标签、保留上下文的实时搜索及一键复制单 Mod/完整诊断报告。
+[*][b]主菜单右下角 gameplay=1 统计与悬浮名单[/b]：在右下角“已加载 N 个模组”下方追加「其中 M 个影响游戏内容 (gameplay=1)」（与 BaseLib / MpConfigSync 共存不重复），悬停分区查看影响玩法名单、纯辅助名单与引擎报错摘要。
+[/list]
+
+[hr]
+
+[h2]打开方式与说明 / Controls & Requirements[/h2]
+
+[list]
+[*][b]打开方式 / How to Open[/b]：左键点击主菜单右下角 Mod 统计文字；或在 Mod 管理界面顶部点击「查看依赖树 (F7)」；或在主菜单/Mod 管理界面按 [b]F7[/b]（[b]Esc[/b] 退出搜索或关闭）。
+[*][b]前置依赖 / Dependencies[/b]：无（独立即用，[code]dependencies: [][/code]）
+[*][b]适用版本 / Game Version[/b]：Slay the Spire 2 [code]v0.115.0+[/code]（[code]affects_gameplay: false[/code]）
+[/list]
